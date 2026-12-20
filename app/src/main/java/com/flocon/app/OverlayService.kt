@@ -5,19 +5,14 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
-import android.os.Handler
 import android.os.IBinder
-import android.os.Looper
 import android.view.*
-import android.widget.TextView
+import android.widget.ImageView
 
 class OverlayService : Service() {
     private lateinit var wm: WindowManager
-    private lateinit var btn: TextView
-    private lateinit var bg: GradientDrawable
+    private lateinit var btn: ImageView
     private var frozen = false
-    private val handler = Handler(Looper.getMainLooper())
-    private val autoRelease = Runnable { if (frozen) toggle() }
 
     override fun onBind(i: Intent?): IBinder? = null
 
@@ -31,12 +26,16 @@ class OverlayService : Service() {
             .setContentTitle("Flocon actif").build())
 
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
-        bg = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFF1E88E5.toInt()) }
-        btn = TextView(this).apply {
-            text = "❄"; textSize = 28f; gravity = Gravity.CENTER
-            setTextColor(Color.WHITE); background = bg
+        val size = (44 * resources.displayMetrics.density).toInt()
+        btn = ImageView(this).apply {
+            setImageResource(R.drawable.ic_flocon)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.BLACK)
+            }
         }
-        val lp = WindowManager.LayoutParams(150, 150,
+        val lp = WindowManager.LayoutParams(size, size,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT).apply {
@@ -45,30 +44,36 @@ class OverlayService : Service() {
         var dx = 0f; var dy = 0f; var sx = 0; var sy = 0; var moved = false
         btn.setOnTouchListener { _, e ->
             when (e.action) {
-                MotionEvent.ACTION_DOWN -> { dx = e.rawX; dy = e.rawY; sx = lp.x; sy = lp.y; moved = false }
+                MotionEvent.ACTION_DOWN -> {
+                    dx = e.rawX; dy = e.rawY; sx = lp.x; sy = lp.y; moved = false
+                    freeze(true)
+                }
                 MotionEvent.ACTION_MOVE -> {
                     val mx = (e.rawX - dx).toInt(); val my = (e.rawY - dy).toInt()
-                    if (Math.abs(mx) > 12 || Math.abs(my) > 12) moved = true
+                    if (!moved && (Math.abs(mx) > 24 || Math.abs(my) > 24)) {
+                        moved = true
+                        freeze(false)
+                    }
                     if (moved) { lp.x = sx + mx; lp.y = sy + my; wm.updateViewLayout(btn, lp) }
                 }
-                MotionEvent.ACTION_UP -> if (!moved) toggle()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> freeze(false)
             }
             true
         }
         wm.addView(btn, lp)
     }
 
-    private fun toggle() {
-        frozen = !frozen
-        handler.removeCallbacks(autoRelease)
+    private fun freeze(on: Boolean) {
+        if (on == frozen) return
+        frozen = on
         val i = Intent(this, FreezeVpnService::class.java)
-        if (frozen) handler.postDelayed(autoRelease, 3000) else i.action = "STOP"
+        if (!on) i.action = "STOP"
         startService(i)
-        bg.setColor(if (frozen) 0xFFE53935.toInt() else 0xFF1E88E5.toInt())
+        btn.setColorFilter(if (on) 0xFF4FC3F7.toInt() else Color.WHITE)
     }
 
     override fun onDestroy() {
-        handler.removeCallbacks(autoRelease)
+        freeze(false)
         try { wm.removeView(btn) } catch (e: Exception) {}
         super.onDestroy()
     }
